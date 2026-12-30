@@ -1,0 +1,1620 @@
+-- Lộc tết | Full Deploy 100% (CẢM -> ƠN -> ĐÃ -> SỬ -> DỤNG -> LỘC TẾT + Tab Key Script Fix Lag + Ảnh nền Tết + Bounce & SlideOut)
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local VirtualUser = game:GetService("VirtualUser")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local function attachGui(gui)
+	local ok, hui = pcall(function()
+		return (type(gethui) == "function" and gethui()) or nil
+	end)
+	if ok and hui and typeof(hui) == "Instance" then
+		local moved = pcall(function() gui.Parent = hui end)
+		if moved then return end
+	end
+	gui.Parent = PlayerGui
+end
+
+local function cleanupOld(root)
+	if not root then return end
+	pcall(function()
+		for _, name in ipairs({
+			"LocHub_Itachi_UI", "LocHub_Grid_UI", "LocHub_Toggle_Btn", "LocHub_Loading_UI",
+			"LocHub_MusicID_UI", "LocHub_Notif_Gui", "LocHub_StarSwarm_UI", "LocHub_Solar_UI",
+			"LocHub_ChainSwarm_UI", "LocHubV4", "LocTet_GoatFX", "LocHub_TetFX_Overlay", "TetUI",
+		}) do
+			local old = root:FindFirstChild(name)
+			if old then old:Destroy() end
+		end
+	end)
+end
+
+cleanupOld(PlayerGui)
+pcall(function()
+	if type(gethui) == "function" then cleanupOld(gethui()) end
+	for _, sndName in ipairs({ "LocHub_CustomSound", "LocHub_TetMusic" }) do
+		local oldSnd = SoundService:FindFirstChild(sndName)
+		if oldSnd then oldSnd:Destroy() end
+	end
+end)
+
+local function getViewport()
+	local cam = workspace.CurrentCamera
+	if cam and cam.ViewportSize.X > 10 and cam.ViewportSize.Y > 10 then
+		return cam.ViewportSize
+	end
+	return Vector2.new(1280, 720)
+end
+
+local BAC_HO_ASSET_IDS = {}
+local BAC_HO_LOCAL_FILES = { "loc_hub_bac_ho.png", "bac_ho.png", "LocHub/bac_ho.png" }
+local GOAT_ASSET_IDS = {}
+local GOAT_LOCAL_FILES = { "loc_hub_goat.png", "goat.png", "LocHub/goat.png" }
+
+local TET_BG_ASSET_IDS = {}
+local TET_BG_LOCAL_FILES = { "tet_bg.jpg", "tet_bg.png", "loc_tet_bg.jpg", "LocHub/tet_bg.jpg" }
+
+local function resolveImageAsset(assetIds, localFiles)
+	if type(getcustomasset) == "function" and type(isfile) == "function" then
+		for _, path in ipairs(localFiles) do
+			local okFile, exists = pcall(isfile, path)
+			if okFile and exists then
+				local okAsset, asset = pcall(getcustomasset, path)
+				if okAsset and type(asset) == "string" and #asset > 0 then return asset end
+			end
+		end
+	end
+	for _, id in ipairs(assetIds) do
+		if type(id) == "string" and id:match("^rbxassetid://%d+$") and id ~= "rbxassetid://0" then return id end
+	end
+	return ""
+end
+
+local BAC_HO_IMAGE = resolveImageAsset(BAC_HO_ASSET_IDS, BAC_HO_LOCAL_FILES)
+local GOAT_IMAGE = resolveImageAsset(GOAT_ASSET_IDS, GOAT_LOCAL_FILES)
+local TET_BG_IMAGE = resolveImageAsset(TET_BG_ASSET_IDS, TET_BG_LOCAL_FILES)
+
+local function applyTetBackground(parent, cornerRadius, zIndex, imageAlpha, tintAlpha)
+	if TET_BG_IMAGE == "" then return nil end
+	local bgImg = Instance.new("ImageLabel")
+	bgImg.Name = "TetBgImage"
+	bgImg.Size = UDim2.fromScale(1, 1)
+	bgImg.BackgroundTransparency = 1
+	bgImg.Image = TET_BG_IMAGE
+	bgImg.ImageTransparency = imageAlpha or 0.45
+	bgImg.ScaleType = Enum.ScaleType.Crop
+	bgImg.Active = false
+	bgImg.ZIndex = zIndex or 1
+	bgImg.Parent = parent
+	if cornerRadius and cornerRadius > 0 then
+		Instance.new("UICorner", bgImg).CornerRadius = UDim.new(0, cornerRadius)
+	end
+
+	local tint = Instance.new("Frame")
+	tint.Name = "TetBgTint"
+	tint.Size = UDim2.fromScale(1, 1)
+	tint.BackgroundColor3 = Color3.fromRGB(36, 7, 10)
+	tint.BackgroundTransparency = tintAlpha or 0.52
+	tint.BorderSizePixel = 0
+	tint.Active = false
+	tint.ZIndex = (zIndex or 1) + 1
+	tint.Parent = parent
+	if cornerRadius and cornerRadius > 0 then
+		Instance.new("UICorner", tint).CornerRadius = UDim.new(0, cornerRadius)
+	end
+	return bgImg
+end
+
+local TET_THEME = {
+	BgDeep = Color3.fromRGB(36, 7, 10), PanelMain = Color3.fromRGB(68, 12, 18),
+	PanelDark = Color3.fromRGB(46, 8, 13), RowBg = Color3.fromRGB(88, 16, 23),
+	Gold = Color3.fromRGB(255, 214, 92), GoldBright = Color3.fromRGB(255, 232, 120),
+	GoldSoft = Color3.fromRGB(255, 236, 170), Crimson = Color3.fromRGB(218, 37, 29),
+	Sakura = Color3.fromRGB(255, 168, 196), SakuraDeep = Color3.fromRGB(232, 108, 152),
+	TextLight = Color3.fromRGB(255, 247, 238),
+}
+
+local GoldStrokes, RedGradients, Blossoms, TreeSwayers = {}, {}, {}, {}
+
+local function bounceButton(btn, scaleDown, glowStroke)
+	if not btn then return end
+	local origSize = btn:GetAttribute("OrigSize")
+	if not origSize then
+		origSize = btn.Size
+		btn:SetAttribute("OrigSize", origSize)
+	end
+
+	local downScale = scaleDown or 0.88
+	local downSize = UDim2.new(
+		origSize.X.Scale * downScale,
+		origSize.X.Offset * downScale,
+		origSize.Y.Scale * downScale,
+		origSize.Y.Offset * downScale
+	)
+
+	local token = (btn:GetAttribute("BounceToken") or 0) + 1
+	btn:SetAttribute("BounceToken", token)
+
+	local t1 = TweenService:Create(btn, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = downSize })
+	local t2 = TweenService:Create(btn, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = origSize })
+
+	if glowStroke then
+		local origThick = glowStroke:GetAttribute("OrigThick") or glowStroke.Thickness
+		glowStroke:SetAttribute("OrigThick", origThick)
+		TweenService:Create(glowStroke, TweenInfo.new(0.08), { Thickness = origThick + 1.4 }):Play()
+		task.delay(0.12, function()
+			if glowStroke and glowStroke.Parent and btn:GetAttribute("BounceToken") == token then
+				TweenService:Create(glowStroke, TweenInfo.new(0.25), { Thickness = origThick }):Play()
+			end
+		end)
+	end
+
+	t1:Play()
+	t1.Completed:Connect(function()
+		if btn and btn.Parent and btn:GetAttribute("BounceToken") == token then
+			t2:Play()
+		end
+	end)
+end
+
+local function slideOutAndDestroy(loadGui, targetFrame, duration)
+	if not loadGui or not loadGui.Parent then return end
+	local dur = duration or 0.42
+
+	if targetFrame and targetFrame.Parent then
+		local absPos = targetFrame.AbsolutePosition
+		local absSize = targetFrame.AbsoluteSize
+		targetFrame.AnchorPoint = Vector2.new(0, 0)
+		targetFrame.Position = UDim2.fromOffset(absPos.X, absPos.Y)
+		targetFrame.Size = UDim2.fromOffset(absSize.X, absSize.Y)
+
+		local slideTween = TweenService:Create(targetFrame, TweenInfo.new(dur, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+			Position = UDim2.fromOffset(-absSize.X - 90, absPos.Y),
+		})
+		slideTween:Play()
+	end
+
+	for _, d in ipairs(loadGui:GetDescendants()) do
+		if d:IsA("Frame") and d ~= targetFrame then
+			TweenService:Create(d, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundTransparency = 1,
+			}):Play()
+		elseif d:IsA("TextLabel") or d:IsA("TextButton") then
+			TweenService:Create(d, TweenInfo.new(dur * 0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextTransparency = 1,
+				BackgroundTransparency = 1,
+			}):Play()
+		elseif d:IsA("ImageLabel") then
+			TweenService:Create(d, TweenInfo.new(dur * 0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				ImageTransparency = 1,
+			}):Play()
+		elseif d:IsA("UIStroke") then
+			TweenService:Create(d, TweenInfo.new(dur * 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Transparency = 1,
+			}):Play()
+		end
+	end
+
+	task.wait(dur + 0.03)
+	if loadGui and loadGui.Parent then
+		loadGui:Destroy()
+	end
+end
+
+local function registerRedGoldGradient(inst, rotation, c0, c1, transparencySeq)
+	local g = Instance.new("UIGradient")
+	g.Rotation = rotation or 90
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, c0 or Color3.fromRGB(110, 16, 24)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(72, 10, 16)),
+		ColorSequenceKeypoint.new(1, c1 or Color3.fromRGB(42, 6, 10)),
+	})
+	if transparencySeq then g.Transparency = transparencySeq end
+	g.Parent = inst
+	table.insert(RedGradients, { grad = g, baseRot = rotation or 90 })
+	return g
+end
+
+local function makeCircle(parent, size, color, zIndex, alpha)
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Size = UDim2.fromOffset(size, size)
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = alpha or 0
+	f.BorderSizePixel = 0
+	f.Active = false
+	f.ZIndex = zIndex
+	f.Parent = parent
+	Instance.new("UICorner", f).CornerRadius = UDim.new(1, 0)
+	return f
+end
+
+local function makeBranch(parent, x, y, w, h, rot, color, zIdx)
+	local br = Instance.new("Frame")
+	br.AnchorPoint = Vector2.new(0.5, 0.5)
+	br.Position = UDim2.fromScale(x, y)
+	br.Size = UDim2.fromOffset(w, h)
+	br.Rotation = rot
+	br.BackgroundColor3 = color
+	br.BorderSizePixel = 0
+	br.ZIndex = zIdx
+	br.Parent = parent
+	Instance.new("UICorner", br).CornerRadius = UDim.new(1, 0)
+	return br
+end
+
+local function makeBlossom(parent, xScale, yScale, size, isSakura, variant, zIdx)
+	local petal = Instance.new("Frame")
+	petal.AnchorPoint = Vector2.new(0.5, 0.5)
+	petal.Position = UDim2.fromScale(xScale, yScale)
+	petal.Size = UDim2.fromOffset(size, size)
+	if isSakura then
+		petal.BackgroundColor3 = (variant % 3 == 0) and Color3.fromRGB(255, 214, 228)
+			or ((variant % 2 == 0) and TET_THEME.Sakura or TET_THEME.SakuraDeep)
+	else
+		petal.BackgroundColor3 = (variant % 3 == 0) and TET_THEME.GoldBright
+			or ((variant % 2 == 0) and TET_THEME.Gold or Color3.fromRGB(245, 178, 42))
+	end
+	petal.BorderSizePixel = 0
+	petal.ZIndex = zIdx
+	petal.Parent = parent
+	Instance.new("UICorner", petal).CornerRadius = UDim.new(1, 0)
+	if size >= 11 then
+		local core = Instance.new("Frame")
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Position = UDim2.fromScale(0.5, 0.5)
+		core.Size = UDim2.fromScale(0.32, 0.32)
+		core.BackgroundColor3 = isSakura and Color3.fromRGB(165, 28, 72) or Color3.fromRGB(178, 56, 14)
+		core.BorderSizePixel = 0
+		core.ZIndex = zIdx + 1
+		core.Parent = petal
+		Instance.new("UICorner", core).CornerRadius = UDim.new(1, 0)
+	end
+	return petal
+end
+
+local function createBlossomTree(parent, side, width, height, zBase, density)
+	local isMai = (side == "left")
+	local mult = density or 1
+	local tree = Instance.new("Frame")
+	tree.Size = UDim2.fromOffset(width, height)
+	tree.BackgroundTransparency = 1
+	tree.ZIndex = zBase
+	tree.Parent = parent
+
+	local trunkColor = isMai and Color3.fromRGB(72, 38, 22) or Color3.fromRGB(86, 40, 46)
+	local twigColor = isMai and Color3.fromRGB(92, 52, 28) or Color3.fromRGB(106, 52, 58)
+	local leafColor = isMai and Color3.fromRGB(58, 128, 46) or Color3.fromRGB(134, 62, 86)
+
+	local trunk = Instance.new("Frame")
+	trunk.AnchorPoint = Vector2.new(0.5, 1)
+	trunk.Position = UDim2.new(isMai and 0.24 or 0.76, 0, 1, 0)
+	trunk.Size = UDim2.fromOffset(math.max(10, math.floor(width * 0.13)), math.floor(height * 0.76))
+	trunk.BackgroundColor3 = trunkColor
+	trunk.BorderSizePixel = 0
+	trunk.ZIndex = zBase + 1
+	trunk.Parent = tree
+	Instance.new("UICorner", trunk).CornerRadius = UDim.new(0, 6)
+
+	local dir = isMai and 1 or -1
+	for _, br in ipairs({
+		{0.44, 0.62, width * 0.44, 7, -20 * dir, trunkColor}, {0.52, 0.46, width * 0.54, 7, -28 * dir, trunkColor},
+		{0.60, 0.28, width * 0.48, 6, -38 * dir, trunkColor}, {0.34, 0.34, width * 0.36, 5, -14 * dir, twigColor},
+		{0.68, 0.42, width * 0.38, 5, -46 * dir, twigColor}, {0.76, 0.22, width * 0.32, 5, -54 * dir, twigColor},
+	}) do
+		makeBranch(tree, isMai and br[1] or (1 - br[1]), br[2], br[3], br[4], br[5], br[6], zBase + 1)
+	end
+
+	local canopy = Instance.new("Frame")
+	canopy.Size = UDim2.fromScale(1, 0.84)
+	canopy.BackgroundTransparency = 1
+	canopy.ZIndex = zBase + 2
+	canopy.Parent = tree
+
+	for _, lp in ipairs({ {0.24, 0.58, 12}, {0.38, 0.44, 13}, {0.54, 0.34, 14}, {0.68, 0.46, 12} }) do
+		local leaf = makeBlossom(canopy, isMai and lp[1] or (1 - lp[1]), lp[2], lp[3] * mult, false, 99, zBase + 2)
+		leaf.BackgroundColor3 = leafColor
+		leaf.BackgroundTransparency = 0.25
+	end
+
+	for idx, pt in ipairs({
+		{0.14, 0.64, 14}, {0.22, 0.50, 17}, {0.29, 0.66, 15}, {0.34, 0.38, 18},
+		{0.42, 0.52, 16}, {0.46, 0.26, 18}, {0.53, 0.40, 17}, {0.56, 0.16, 16},
+		{0.65, 0.30, 18}, {0.75, 0.19, 15}, {0.86, 0.52, 15}, {0.38, 0.74, 13},
+	}) do
+		local b = makeBlossom(canopy, isMai and pt[1] or (1 - pt[1]), pt[2], math.max(8, math.floor(pt[3] * mult)), not isMai, idx, zBase + 3)
+		table.insert(Blossoms, { frame = b, phase = idx * 0.65, isMai = isMai })
+	end
+	table.insert(TreeSwayers, { frame = tree, amp = isMai and 1.5 or -1.5, speed = 1.5 })
+	return tree
+end
+
+local function createVietnamFlag(parent, w, h, zBase)
+	local flag = Instance.new("Frame")
+	flag.Size = UDim2.fromOffset(w, h)
+	flag.BackgroundColor3 = TET_THEME.Crimson
+	flag.BorderSizePixel = 0
+	flag.ZIndex = zBase
+	flag.Parent = parent
+	Instance.new("UICorner", flag).CornerRadius = UDim.new(0, 6)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TET_THEME.Gold
+	stroke.Thickness = 1.6
+	stroke.Parent = flag
+	local star = Instance.new("TextLabel")
+	star.AnchorPoint = Vector2.new(0.5, 0.5)
+	star.Position = UDim2.fromScale(0.5, 0.52)
+	star.Size = UDim2.fromScale(0.72, 0.72)
+	star.BackgroundTransparency = 1
+	star.Font = Enum.Font.GothamBlack
+	star.Text = "★"
+	star.TextColor3 = Color3.fromRGB(255, 235, 0)
+	star.TextScaled = true
+	star.ZIndex = zBase + 1
+	star.Parent = flag
+	return { root = flag }
+end
+
+local function createBacHoPortrait(parent, w, h, zBase)
+	if BAC_HO_IMAGE == "" then return nil end
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromOffset(w, h)
+	frame.BackgroundColor3 = TET_THEME.PanelDark
+	frame.BorderSizePixel = 0
+	frame.ZIndex = zBase
+	frame.Parent = parent
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TET_THEME.Gold
+	stroke.Thickness = 1.7
+	stroke.Parent = frame
+	local img = Instance.new("ImageLabel")
+	img.Size = UDim2.fromScale(1, 1)
+	img.BackgroundTransparency = 1
+	img.Image = BAC_HO_IMAGE
+	img.ScaleType = Enum.ScaleType.Crop
+	img.ZIndex = zBase + 1
+	img.Parent = frame
+	Instance.new("UICorner", img).CornerRadius = UDim.new(0, 8)
+	return frame
+end
+
+local function createGoatArt(parent, scale, zBase)
+	local root = Instance.new("Frame")
+	root.Size = UDim2.fromScale(1, 1)
+	root.BackgroundTransparency = 1
+	root.ZIndex = zBase
+	root.Parent = parent
+	if GOAT_IMAGE ~= "" then
+		local img = Instance.new("ImageLabel")
+		img.Size = UDim2.fromScale(1, 1)
+		img.BackgroundTransparency = 1
+		img.Image = GOAT_IMAGE
+		img.ScaleType = Enum.ScaleType.Crop
+		img.ZIndex = zBase + 1
+		img.Parent = root
+		Instance.new("UICorner", img).CornerRadius = UDim.new(0, math.max(6, math.floor(14 * scale)))
+		return { root = root, accents = {} }
+	end
+	local accents = {}
+	local function part(w, h, x, y, rot, col, rad)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Size = UDim2.fromOffset(w * scale, h * scale)
+		f.Position = UDim2.fromScale(x, y)
+		f.Rotation = rot
+		f.BackgroundColor3 = col
+		f.BorderSizePixel = 0
+		f.ZIndex = zBase + 1
+		f.Parent = root
+		Instance.new("UICorner", f).CornerRadius = UDim.new(0, (rad or 999) * scale)
+		return f
+	end
+	table.insert(accents, part(8, 22, 0.28, 0.22, -38, TET_THEME.Gold, 5))
+	table.insert(accents, part(8, 22, 0.72, 0.22, 38, TET_THEME.Gold, 5))
+	local head = part(34, 34, 0.50, 0.52, 0, Color3.fromRGB(252, 245, 234), 12)
+	local hStroke = Instance.new("UIStroke")
+	hStroke.Color = TET_THEME.Crimson
+	hStroke.Thickness = 1.4
+	hStroke.Parent = head
+	table.insert(accents, part(7, 5, 0.36, 0.48, 0, TET_THEME.Crimson, 999))
+	table.insert(accents, part(7, 5, 0.64, 0.48, 0, TET_THEME.Crimson, 999))
+	return { root = root, accents = accents }
+end
+
+local State = { AntiAFK = false, HubVisible = true, GoatVisible = true }
+local swarmToken = 0
+local activeSwarmGui = nil
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "LocHub_Itachi_UI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 1990
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Enabled = false
+attachGui(ScreenGui)
+
+local ToggleGui = Instance.new("ScreenGui")
+ToggleGui.Name = "LocHub_Toggle_Btn"
+ToggleGui.ResetOnSpawn = false
+ToggleGui.IgnoreGuiInset = true
+ToggleGui.DisplayOrder = 2000
+ToggleGui.Enabled = false
+attachGui(ToggleGui)
+
+local NotifGui = Instance.new("ScreenGui")
+NotifGui.Name = "LocHub_Notif_Gui"
+NotifGui.ResetOnSpawn = false
+NotifGui.IgnoreGuiInset = true
+NotifGui.DisplayOrder = 2010
+NotifGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+attachGui(NotifGui)
+
+local notifHolder = Instance.new("Frame")
+notifHolder.Name = "Holder"
+notifHolder.Size = UDim2.new(0, 280, 1, -24)
+notifHolder.Position = UDim2.new(1, -294, 0, 12)
+notifHolder.BackgroundTransparency = 1
+notifHolder.Parent = NotifGui
+local notifLayout = Instance.new("UIListLayout")
+notifLayout.SortOrder = Enum.SortOrder.LayoutOrder
+notifLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+notifLayout.Padding = UDim.new(0, 8)
+notifLayout.Parent = notifHolder
+
+local function Notify(title, desc, duration)
+	duration = duration or 3
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 56)
+	card.Position = UDim2.new(1, 320, 0, 0)
+	card.BackgroundColor3 = TET_THEME.PanelMain
+	card.BorderSizePixel = 0
+	card.Parent = notifHolder
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TET_THEME.Gold
+	stroke.Thickness = 1.5
+	stroke.Parent = card
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(1, -16, 0, 20)
+	tLbl.Position = UDim2.fromOffset(10, 6)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.Text = title
+	tLbl.TextColor3 = TET_THEME.Gold
+	tLbl.TextSize = 12
+	tLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tLbl.Parent = card
+	local dLbl = Instance.new("TextLabel")
+	dLbl.Size = UDim2.new(1, -16, 0, 18)
+	dLbl.Position = UDim2.fromOffset(10, 26)
+	dLbl.BackgroundTransparency = 1
+	dLbl.Font = Enum.Font.Gotham
+	dLbl.Text = desc
+	dLbl.TextColor3 = TET_THEME.TextLight
+	dLbl.TextSize = 10
+	dLbl.TextXAlignment = Enum.TextXAlignment.Left
+	dLbl.Parent = card
+	TweenService:Create(card, TweenInfo.new(0.22, Enum.EasingStyle.Quint), { Position = UDim2.new(0, 0, 0, 0) }):Play()
+	task.delay(duration, function()
+		if card and card.Parent then
+			local outT = TweenService:Create(card, TweenInfo.new(0.2), { Position = UDim2.new(1, 320, 0, 0) })
+			outT:Play()
+			outT.Completed:Wait()
+			card:Destroy()
+		end
+	end)
+end
+
+local function copyToClipboard(text)
+	local fn = setclipboard or toclipboard or toClipboard or (Clipboard and Clipboard.set)
+	if type(fn) == "function" then
+		local ok = pcall(fn, text)
+		if ok then return true end
+	end
+	return false
+end
+
+local function mountTetOverlay()
+	local fxGui = Instance.new("ScreenGui")
+	fxGui.Name = "LocHub_TetFX_Overlay"
+	fxGui.IgnoreGuiInset = true
+	fxGui.ResetOnSpawn = false
+	fxGui.DisplayOrder = 800
+	attachGui(fxGui)
+
+	local function makeLayer(z)
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromScale(1, 1)
+		f.BackgroundTransparency = 1
+		f.Active = false
+		f.ZIndex = z
+		f.Parent = fxGui
+		return f
+	end
+	local fireLayer = makeLayer(1)
+	local petalLayer = makeLayer(2)
+	local animalLayer = makeLayer(3)
+
+	local petals = {}
+	for i = 1, 36 do
+		local p = Instance.new("TextLabel")
+		p.AnchorPoint = Vector2.new(0.5, 0.5)
+		local sz = math.random(14, 28)
+		p.Size = UDim2.fromOffset(sz, sz)
+		p.BackgroundTransparency = 1
+		p.Active = false
+		p.Text = "✿"
+		p.TextScaled = true
+		p.Font = Enum.Font.GothamBlack
+		p.TextColor3 = (i % 2 == 0) and Color3.fromRGB(255, 214, 40) or Color3.fromRGB(255, 160, 195)
+		p.ZIndex = 2
+		p.Parent = petalLayer
+		petals[i] = { obj = p, x = math.random(), y = math.random(), speed = math.random(5, 12) / 100, phase = math.random() * 6 }
+	end
+
+	local goat = Instance.new("TextLabel")
+	goat.AnchorPoint = Vector2.new(0.5, 0.5)
+	goat.Size = UDim2.fromOffset(66, 66)
+	goat.BackgroundTransparency = 1
+	goat.Active = false
+	goat.Text = "🐐"
+	goat.TextScaled = true
+	goat.Font = Enum.Font.GothamBlack
+	goat.TextColor3 = TET_THEME.GoldSoft
+	goat.ZIndex = 6
+	goat.Parent = animalLayer
+
+	local function firework()
+		if not fxGui.Parent then return end
+		local x, y = math.random(12, 88) / 100, math.random(10, 45) / 100
+		local color = Color3.fromHSV(math.random(), 0.7, 1)
+		for i = 1, 28 do
+			local angle = i / 28 * math.pi * 2
+			local dist = math.random(60, 120)
+			local dot = Instance.new("Frame")
+			dot.AnchorPoint = Vector2.new(0.5, 0.5)
+			dot.Position = UDim2.fromScale(x, y)
+			dot.Size = UDim2.fromOffset(7, 7)
+			dot.BackgroundColor3 = color
+			dot.BorderSizePixel = 0
+			dot.Active = false
+			dot.ZIndex = 1
+			dot.Parent = fireLayer
+			Instance.new("UICorner", dot).CornerRadius = UDim.new(0, 99)
+			local tw = TweenService:Create(dot, TweenInfo.new(1.1, Enum.EasingStyle.Quart), {
+				Position = UDim2.new(x, math.cos(angle) * dist, y, math.sin(angle) * dist + 30),
+				Size = UDim2.fromOffset(2, 2),
+				BackgroundTransparency = 1,
+			})
+			tw.Completed:Connect(function() dot:Destroy() end)
+			tw:Play()
+		end
+	end
+
+	local nextFire = 0
+	RunService.RenderStepped:Connect(function(dt)
+		if not fxGui.Parent then return end
+		local t = os.clock()
+		if petalLayer.Visible then
+			for _, p in ipairs(petals) do
+				p.y = (p.y + p.speed * dt) % 1.05
+				p.obj.Position = UDim2.fromScale(p.x + math.sin(t + p.phase) * 0.03, p.y)
+				p.obj.Rotation = math.sin(t * 2 + p.phase) * 40
+			end
+		end
+		if goat.Visible then
+			goat.Position = UDim2.fromScale(0.5 + math.sin(t * 0.7) * 0.4, 0.88 - math.abs(math.sin(t * 5)) * 0.07)
+			goat.Rotation = math.sin(t * 5) * 8
+		end
+		if t >= nextFire then
+			nextFire = t + 1.4
+			firework()
+		end
+	end)
+
+	return {
+		firework = firework,
+		togglePetals = function() petalLayer.Visible = not petalLayer.Visible; return petalLayer.Visible end,
+		toggleGoat = function() goat.Visible = not goat.Visible; return goat.Visible end,
+	}
+end
+
+local function mountGoatFX()
+	local fxGui = Instance.new("ScreenGui")
+	fxGui.Name = "LocTet_GoatFX"
+	fxGui.IgnoreGuiInset = true
+	fxGui.ResetOnSpawn = false
+	fxGui.DisplayOrder = 820
+	attachGui(fxGui)
+
+	local layer = Instance.new("Frame")
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.BackgroundTransparency = 1
+	layer.Active = false
+	layer.Parent = fxGui
+
+	local trails = {}
+	for i = 1, 12 do
+		trails[i] = makeCircle(layer, math.max(5, 16 - i), (i % 2 == 0) and TET_THEME.Gold or TET_THEME.Sakura, 1, 0.25 + (i / 12) * 0.6)
+	end
+
+	local goat = Instance.new("Frame")
+	goat.AnchorPoint = Vector2.new(0.5, 0.5)
+	goat.Size = UDim2.fromOffset(68, 68)
+	goat.BackgroundColor3 = TET_THEME.PanelMain
+	goat.BackgroundTransparency = 0.12
+	goat.BorderSizePixel = 0
+	goat.Active = false
+	goat.Parent = layer
+	Instance.new("UICorner", goat).CornerRadius = UDim.new(0, 16)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = TET_THEME.Gold
+	stroke.Thickness = 2
+	stroke.Parent = goat
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = "🐐"
+	lbl.TextScaled = true
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.Parent = goat
+
+	local visible = true
+	RunService.RenderStepped:Connect(function()
+		if not visible or not fxGui.Parent or not fxGui.Enabled then return end
+		local vp = getViewport()
+		local t = os.clock()
+		local angle = t * 0.55
+		goat.Position = UDim2.fromOffset(
+			vp.X * 0.5 + math.cos(angle) * (vp.X * 0.38),
+			vp.Y * 0.22 + math.sin(angle * 2) * (vp.Y * 0.08) + math.sin(t * 4.5) * 8
+		)
+		goat.Rotation = math.cos(angle) * 14
+		for i, dot in ipairs(trails) do
+			local lag = i * 0.09
+			local ta = (t - lag) * 0.55
+			dot.Position = UDim2.fromOffset(
+				vp.X * 0.5 + math.cos(ta) * (vp.X * 0.38),
+				vp.Y * 0.22 + math.sin(ta * 2) * (vp.Y * 0.08) + math.sin((t - lag) * 4.5) * 8
+			)
+		end
+	end)
+
+	return {
+		setVisible = function(s) visible = s; fxGui.Enabled = s end,
+		burst = function() lbl.Rotation += 35 end,
+	}
+end
+
+local goatFx = mountGoatFX()
+local tetFx = mountTetOverlay()
+
+local function syncGoatWithMenu()
+	if State.HubVisible then goatFx.setVisible(false) else goatFx.setVisible(State.GoatVisible) end
+end
+
+local ToggleDock = Instance.new("Frame")
+ToggleDock.Size = UDim2.fromOffset(74, 74)
+ToggleDock.Position = UDim2.new(0, 14, 0.5, -37)
+ToggleDock.BackgroundTransparency = 1
+ToggleDock.Active = false
+ToggleDock.Parent = ToggleGui
+
+local HaloRing = Instance.new("Frame")
+HaloRing.AnchorPoint = Vector2.new(0.5, 0.5)
+HaloRing.Position = UDim2.fromScale(0.5, 0.5)
+HaloRing.Size = UDim2.fromOffset(68, 68)
+HaloRing.BackgroundColor3 = TET_THEME.PanelDark
+HaloRing.BackgroundTransparency = 0.72
+HaloRing.BorderSizePixel = 0
+HaloRing.Active = false
+HaloRing.Parent = ToggleDock
+Instance.new("UICorner", HaloRing).CornerRadius = UDim.new(1, 0)
+local HaloStroke = Instance.new("UIStroke")
+HaloStroke.Color = TET_THEME.GoldBright
+HaloStroke.Thickness = 2
+HaloStroke.Parent = HaloRing
+
+local QuickBtn = Instance.new("TextButton")
+QuickBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+QuickBtn.Position = UDim2.fromScale(0.5, 0.5)
+QuickBtn.Size = UDim2.fromOffset(54, 54)
+QuickBtn:SetAttribute("OrigSize", QuickBtn.Size)
+QuickBtn.BackgroundColor3 = TET_THEME.Crimson
+QuickBtn.BorderSizePixel = 0
+QuickBtn.Font = Enum.Font.GothamBlack
+QuickBtn.Text = "L"
+QuickBtn.TextColor3 = TET_THEME.GoldBright
+QuickBtn.TextTransparency = 0
+QuickBtn.TextSize = 24
+QuickBtn.ZIndex = 50
+QuickBtn.Active = true
+QuickBtn.Parent = ToggleDock
+Instance.new("UICorner", QuickBtn).CornerRadius = UDim.new(1, 0)
+registerRedGoldGradient(QuickBtn, 135, Color3.fromRGB(235, 48, 36), Color3.fromRGB(115, 10, 18))
+local QuickStroke = Instance.new("UIStroke")
+QuickStroke.Color = TET_THEME.Gold
+QuickStroke.Thickness = 2.4
+QuickStroke.Parent = QuickBtn
+table.insert(GoldStrokes, QuickStroke)
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.fromOffset(560, 320)
+MainFrame.Position = UDim2.new(0.5, -280, 0.5, -160)
+MainFrame.BackgroundColor3 = TET_THEME.PanelMain
+MainFrame.BackgroundTransparency = 0.06
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+applyTetBackground(MainFrame, 10, 1, 0.42, 0.58)
+registerRedGoldGradient(MainFrame, 135, Color3.fromRGB(122, 14, 22), Color3.fromRGB(40, 6, 11))
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = TET_THEME.Gold
+MainStroke.Thickness = 2
+MainStroke.Parent = MainFrame
+table.insert(GoldStrokes, MainStroke)
+
+local menuMai = createBlossomTree(MainFrame, "left", 156, 158, 3, 1.1)
+menuMai.Position = UDim2.new(0, -14, 1, -150)
+local menuSakura = createBlossomTree(MainFrame, "right", 156, 158, 3, 1.1)
+menuSakura.Position = UDim2.new(1, -142, 1, -150)
+
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 38)
+TopBar.BackgroundColor3 = TET_THEME.PanelDark
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 5
+TopBar.Parent = MainFrame
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
+
+local MenuGoatHolder = Instance.new("Frame")
+MenuGoatHolder.Size = UDim2.fromOffset(30, 30)
+MenuGoatHolder.Position = UDim2.new(0, 8, 0.5, -15)
+MenuGoatHolder.BackgroundColor3 = TET_THEME.BgDeep
+MenuGoatHolder.BorderSizePixel = 0
+MenuGoatHolder.ZIndex = 6
+MenuGoatHolder.Parent = TopBar
+Instance.new("UICorner", MenuGoatHolder).CornerRadius = UDim.new(0, 6)
+local menuGoatArt = createGoatArt(MenuGoatHolder, 0.52, 6)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -110, 1, 0)
+TitleLabel.Position = UDim2.fromOffset(46, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Font = Enum.Font.GothamBlack
+TitleLabel.Text = "Lộc tết"
+TitleLabel.TextColor3 = TET_THEME.Gold
+TitleLabel.TextSize = 14
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.ZIndex = 6
+TitleLabel.Parent = TopBar
+
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.fromOffset(24, 24)
+MinimizeBtn:SetAttribute("OrigSize", MinimizeBtn.Size)
+MinimizeBtn.Position = UDim2.new(1, -58, 0.5, -12)
+MinimizeBtn.BackgroundColor3 = TET_THEME.Crimson
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = TET_THEME.GoldSoft
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.ZIndex = 6
+MinimizeBtn.Parent = TopBar
+Instance.new("UICorner", MinimizeBtn).CornerRadius = UDim.new(0, 4)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.fromOffset(24, 24)
+CloseBtn:SetAttribute("OrigSize", CloseBtn.Size)
+CloseBtn.Position = UDim2.new(1, -28, 0.5, -12)
+CloseBtn.BackgroundColor3 = TET_THEME.Crimson
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = TET_THEME.GoldSoft
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.ZIndex = 6
+CloseBtn.Parent = TopBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 4)
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 152, 1, -38)
+Sidebar.Position = UDim2.fromOffset(0, 38)
+Sidebar.BackgroundColor3 = TET_THEME.PanelDark
+Sidebar.BackgroundTransparency = 0.25
+Sidebar.BorderSizePixel = 0
+Sidebar.ZIndex = 5
+Sidebar.Parent = MainFrame
+
+local NavList = Instance.new("ScrollingFrame")
+NavList.Size = UDim2.new(1, -8, 1, -12)
+NavList.Position = UDim2.fromOffset(4, 6)
+NavList.BackgroundTransparency = 1
+NavList.ScrollBarThickness = 2
+NavList.CanvasSize = UDim2.new(0, 0, 0, 0)
+NavList.ZIndex = 6
+NavList.Parent = Sidebar
+
+local NavLayout = Instance.new("UIListLayout")
+NavLayout.Padding = UDim.new(0, 4)
+NavLayout.Parent = NavList
+NavLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	NavList.CanvasSize = UDim2.new(0, 0, 0, NavLayout.AbsoluteContentSize.Y + 6)
+end)
+
+local ContentArea = Instance.new("Frame")
+ContentArea.Size = UDim2.new(1, -152, 1, -38)
+ContentArea.Position = UDim2.fromOffset(152, 38)
+ContentArea.BackgroundTransparency = 1
+ContentArea.ZIndex = 5
+ContentArea.Parent = MainFrame
+
+local Pages, TabButtons = {}, {}
+
+local function CreatePage(name)
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.new(1, -16, 1, -12)
+	page.Position = UDim2.fromOffset(8, 6)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = 3
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = false
+	page.ZIndex = 6
+	page.Parent = ContentArea
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 6)
+	layout.Parent = page
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		page.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
+	end)
+	Pages[name] = page
+	return page
+end
+
+local function CreateTab(name, order)
+	local btn = Instance.new("TextButton")
+	btn.LayoutOrder = order
+	btn.Size = UDim2.new(1, 0, 0, 32)
+	btn:SetAttribute("OrigSize", btn.Size)
+	btn.BackgroundColor3 = TET_THEME.RowBg
+	btn.BackgroundTransparency = 0.35
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = "   " .. name
+	btn.TextColor3 = TET_THEME.TextLight
+	btn.TextSize = 11
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.ZIndex = 7
+	btn.Parent = NavList
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+	TabButtons[name] = btn
+	btn.MouseButton1Click:Connect(function()
+		bounceButton(btn, 0.94)
+		for pName, pFrame in pairs(Pages) do pFrame.Visible = (pName == name) end
+		for tName, tBtn in pairs(TabButtons) do
+			local active = (tName == name)
+			tBtn.BackgroundColor3 = active and TET_THEME.Crimson or TET_THEME.RowBg
+			tBtn.BackgroundTransparency = active and 0.08 or 0.35
+			tBtn.TextColor3 = active and TET_THEME.Gold or TET_THEME.TextLight
+		end
+	end)
+	return btn
+end
+
+local function AddSection(page, text, order)
+	local lbl = Instance.new("TextLabel")
+	lbl.LayoutOrder = order or 1
+	lbl.Size = UDim2.new(1, 0, 0, 20)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.Text = text
+	lbl.TextColor3 = TET_THEME.Gold
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 7
+	lbl.Parent = page
+end
+
+local function AddButton(page, title, btnText, order, callback)
+	local row = Instance.new("Frame")
+	row.LayoutOrder = order or 10
+	row.Size = UDim2.new(1, 0, 0, 38)
+	row.BackgroundColor3 = TET_THEME.RowBg
+	row.BackgroundTransparency = 0.22
+	row.BorderSizePixel = 0
+	row.ZIndex = 7
+	row.Parent = page
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(1, -92, 1, 0)
+	tLbl.Position = UDim2.fromOffset(10, 0)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.Text = title
+	tLbl.TextColor3 = TET_THEME.TextLight
+	tLbl.TextSize = 11
+	tLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tLbl.ZIndex = 8
+	tLbl.Parent = row
+	local actBtn = Instance.new("TextButton")
+	actBtn.Size = UDim2.fromOffset(68, 24)
+	actBtn:SetAttribute("OrigSize", actBtn.Size)
+	actBtn.Position = UDim2.new(1, -78, 0.5, -12)
+	actBtn.BackgroundColor3 = TET_THEME.Crimson
+	actBtn.BorderSizePixel = 0
+	actBtn.Font = Enum.Font.GothamBlack
+	actBtn.Text = btnText
+	actBtn.TextColor3 = TET_THEME.Gold
+	actBtn.TextSize = 10
+	actBtn.ZIndex = 8
+	actBtn.Parent = row
+	Instance.new("UICorner", actBtn).CornerRadius = UDim.new(0, 5)
+	actBtn.Activated:Connect(function()
+		bounceButton(actBtn, 0.88)
+		pcall(callback, actBtn)
+	end)
+end
+
+local function AddToggle(page, title, defaultVal, order, callback)
+	local enabled = defaultVal
+	AddButton(page, title, enabled and "Bật" or "Tắt", order, function(btn)
+		enabled = not enabled
+		btn.Text = enabled and "Bật" or "Tắt"
+		callback(enabled)
+	end)
+end
+
+local BloxFrPage = CreatePage("Tab Blox Fr")
+local FixLagPage = CreatePage("Fix Lag")
+local KeyFixLagPage = CreatePage("Key Script Fix Lag")
+local AntiAfkPage = CreatePage("Anti AFK")
+
+CreateTab("Tab Blox Fr", 1)
+CreateTab("Fix Lag", 2)
+CreateTab("Key Script Fix Lag", 3)
+CreateTab("Anti AFK", 4)
+
+Pages["Tab Blox Fr"].Visible = true
+TabButtons["Tab Blox Fr"].BackgroundColor3 = TET_THEME.Crimson
+TabButtons["Tab Blox Fr"].BackgroundTransparency = 0.08
+TabButtons["Tab Blox Fr"].TextColor3 = TET_THEME.Gold
+
+local function fetchSource(url)
+	local req = (syn and syn.request) or (http and http.request) or http_request or request
+	if req then
+		local ok, res = pcall(req, { Url = url, Method = "GET" })
+		if ok and res and type(res.Body) == "string" and #res.Body > 0 then return res.Body end
+	end
+	local okHttp, body = pcall(function() return game:HttpGet(url, true) end)
+	if okHttp and type(body) == "string" and #body > 0 then return body end
+	return nil
+end
+
+local function runExternal(label, url, setupFn, waitLoaded)
+	Notify("Blox Fr", "Đang tải " .. label .. "...", 2)
+	task.spawn(function()
+		if waitLoaded then repeat task.wait() until game:IsLoaded() and Players.LocalPlayer end
+		if setupFn then pcall(setupFn) end
+		local src = fetchSource(url)
+		if not src then Notify("Blox Fr", "Lỗi tải " .. label, 3); return end
+		local fn = loadstring(src)
+		if not fn then Notify("Blox Fr", "Lỗi cú pháp " .. label, 3); return end
+		Notify("Blox Fr", "Đã chạy " .. label, 2.5)
+		fn()
+	end)
+end
+
+AddSection(BloxFrPage, "Danh Sách Script Blox Fr • 21 Script", 1)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.LayoutOrder = 2
+statusLbl.Size = UDim2.new(1, 0, 0, 26)
+statusLbl.BackgroundColor3 = TET_THEME.PanelDark
+statusLbl.BackgroundTransparency = 0.2
+statusLbl.Text = "Remotes: " .. (ReplicatedStorage:FindFirstChild("Remotes") and "OK" or "Chưa thấy Remotes (cần đúng game Blox Fruits)")
+statusLbl.TextColor3 = TET_THEME.GoldSoft
+statusLbl.Font = Enum.Font.GothamBold
+statusLbl.TextSize = 10
+statusLbl.ZIndex = 7
+statusLbl.Parent = BloxFrPage
+Instance.new("UICorner", statusLbl).CornerRadius = UDim.new(0, 6)
+
+local scripts = {
+	{ name = "1. Kaitun Candy (NightHub)", url = "https://nighthub.site/s/KaitunNoel.lua", setup = function() getgenv().CandyBuy = ""; getgenv().CandyRace = "" end },
+	{ name = "2. Realkid Main", url = "https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/main.lua", setup = function() getgenv().Key = "" end },
+	{ name = "3. Realkid Hop", url = "https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidHop.lua", setup = function() getgenv().Key = "" end },
+	{ name = "4. Quantum", url = "https://raw.githubusercontent.com/flazhy/QuantumOnyx/refs/heads/main/QuantumOnyx.lua" },
+	{ name = "5. KS Hub", url = "https://raw.githubusercontent.com/flametest08-lgtm/kshub/refs/heads/main/mainbf.txt" },
+	{ name = "6. Banana Cat Hub", url = "https://api.luaw.dev/files/v2/loaders/2fjgshkp97ydh9x546qfax2ytxywuvqx.lua", setup = function() getgenv().Key = "balalahubisthebest"; getgenv().__BANANA_SCRIPT_ROUTE = "mainbf" end },
+	{ name = "7. Teddy Hub", url = "https://raw.githubusercontent.com/kazzzmo/Bloxfruitsnokey/refs/heads/main/teddyhubNew.lua" },
+	{ name = "8. Gravity Hub", url = "https://raw.githubusercontent.com/kazzzmo/Bloxfruitsnokey/refs/heads/main/GravityHub.lua" },
+	{ name = "9. Lucious Kaitunmax", url = "https://raw.lucioushub.click/Kaitunmax", waitLoaded = true, setup = function() getgenv().Kaitun = { Items = { SkullGuitar = true, Godhuman = true, CDK = true, PullLever = true }, Race = { Ghoul = false, Cyborg = false }, Stats = { Melee = 0, Defense = 0, Sword = 0, Gun = 0, Fruit = 0 }, Haki = { Buso = true, Geppo = true, Soru = true, Ken = true }, Fruit = { Random = true, Store = true, Collect = true, Sniper = { "Leopard-Leopard", "Kitsune-Kitsune", "Dragon-Dragon", "Yeti-Yeti", "Gas-Gas" }, Lock = {} }, Fragments = 0, Raid = { Chip = "Flame", Aura = true, Awaken = false }, Device = { HideUI = false, WhiteScreen = false, FPS = 0 }, Chat = "", Webhook = "" } end },
+	{ name = "10. Void Hub", url = "https://raw.githubusercontent.com/kazzzmo/bloxfruits01/refs/heads/main/voidhub.lua" },
+	{ name = "11. Lucious Mainbf", url = "https://raw.lucioushub.click/Mainbf", setup = function() Script_key = "" end },
+	{ name = "12. Lucious AutoBounty", url = "https://raw.lucioushub.click/AutoBounty-Lucious", waitLoaded = true, setup = function() getgenv().LH_Key = ""; getgenv().LuciousBounty = { Team = "Pirates", AutoBounty = true, Lang = "Tiếng Việt", FpsBoost = true, NoRender = false, AimSkills = true, AimPart = "Body", Predict = 100, M1Fruit = false, HitboxOn = true, HitboxSize = 50, DodgeSkills = true, FastSwitch = true, AutoKen = true, AutoBuso = true, AutoV3 = true, AutoV4 = true, AutoPvP = true, MinBounty = 0, MaxBounty = 10000000, MinLevel = 0, SkipSafe = true, AllowHop = true, HopNoTarget = true, HopNoKill = false, NoKillMin = 5, HopMinPlayers = 4, IgnoreFruit = { "Portal-Portal", "Kitsune-Kitsune" } } end },
+	{ name = "13. Lucious Fruit Hop", url = "https://raw.githubusercontent.com/kairvip903/Lucious-fruit-hop/main/AutoFinderFruit", setup = function() getgenv().FinderUrl = "https://raw.githubusercontent.com/kairvip903/Lucious-fruit-hop/main/AutoFinderFruit"; getgenv().FinderConfig = { Team = "Pirates" } end },
+	{ name = "14. Redz V2", url = "https://raw.githubusercontent.com/gojosatoru751/scriptdz/refs/heads/main/RedzV2.lua" },
+	{ name = "15. Yin Hub BF", url = "https://raw.githubusercontent.com/gojosatoru751/scriptdz/refs/heads/main/yinhubbf.lua" },
+	{ name = "16. Eclipse Hub BF", url = "https://raw.githubusercontent.com/gojosatoru751/scriptdz/refs/heads/main/Eclipsehubbf.lua" },
+	{ name = "17. No Lag Hub (Keyless)", url = "https://www.rblxscripts.net/raw/no-lag-hub-keyless-e67653d6" },
+	{ name = "18. Ganteng Hub BF", url = "https://www.rblxscripts.net/raw/ganteng-hub-blox-fruit-script-op-and-b917b65a" },
+	{ name = "19. Trident Hub BF (Keyless)", url = "https://www.rblxscripts.net/raw/trident-hub-blox-fruit-script-keyless-15380759" },
+	{ name = "20. Moondiety Hub BF (Keyless)", url = "https://www.rblxscripts.net/raw/moondiety-hub-blox-fruit-script-73ee837d" },
+	{ name = "21. AuroraX Hub (Keyless)", url = "https://raw.githubusercontent.com/owenzeke99-tech/auroraxhub_bloxfruits/refs/heads/main/auroraxhub_keyless" },
+}
+
+for idx, item in ipairs(scripts) do
+	AddButton(BloxFrPage, item.name, "Run", idx + 2, function()
+		runExternal(item.name, item.url, item.setup, item.waitLoaded)
+	end)
+end
+
+local ZAKA_FIX_LAG_KEY = "ZAKA-VIP-9K7Q-XR2M"
+local ZAKA_FIX_LAG_URL = "https://bflagfix.web.zaka.live/zaka_lag.lua"
+
+AddSection(FixLagPage, "Tối Ưu Hiệu Năng • Đinh Mùi 2027", 1)
+AddButton(FixLagPage, "Fix Lag Tối Đa (Xóa sương, bóng, texture)", "Bật", 2, function()
+	Lighting.GlobalShadows = false
+	Lighting.FogEnd = 9e9
+	Lighting.Brightness = 1
+	for _, v in ipairs(Lighting:GetChildren()) do
+		if v:IsA("PostEffect") or v:IsA("Atmosphere") then v.Enabled = false end
+	end
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("BasePart") then v.Material = Enum.Material.SmoothPlastic; v.Reflectance = 0
+		elseif v:IsA("Decal") or v:IsA("Texture") or v:IsA("ParticleEmitter") or v:IsA("Trail") then pcall(function() v:Destroy() end) end
+	end
+	Notify("Fix Lag", "Đã bật Fix Lag tối đa!", 2.5)
+end)
+
+AddButton(FixLagPage, "Zaka Fix Lag (Script)", "Run", 3, function()
+	runExternal("Zaka Fix Lag", ZAKA_FIX_LAG_URL, nil, false)
+end)
+
+AddSection(KeyFixLagPage, "Key Script Fix Lag", 1)
+AddButton(KeyFixLagPage, ZAKA_FIX_LAG_KEY, "Copy", 2, function()
+	local copied = copyToClipboard(ZAKA_FIX_LAG_KEY)
+	if copied then
+		Notify("Key Script Fix Lag", "Đã sao chép: " .. ZAKA_FIX_LAG_KEY, 3)
+	else
+		Notify("Key Script Fix Lag", "Executor không hỗ trợ copy clipboard.", 3)
+	end
+end)
+
+AddSection(AntiAfkPage, "Chống Kick AFK 20 Phút", 1)
+AddToggle(AntiAfkPage, "Anti AFK (Tự click giữ kết nối)", false, 2, function(v)
+	State.AntiAFK = v
+	Notify("Anti AFK", v and "Đã bật Anti AFK" or "Đã tắt Anti AFK", 2)
+end)
+
+AddSection(AntiAfkPage, "Hiệu Ứng Tết (Pháo Hoa Tự Động)", 3)
+AddButton(AntiAfkPage, "Bắn pháo hoa thêm ngay", "Bắn", 4, function() tetFx.firework(); goatFx.burst() end)
+AddButton(AntiAfkPage, "Ẩn / hiện hoa mai, anh đào rơi", "Đổi", 5, function() tetFx.togglePetals() end)
+AddButton(AntiAfkPage, "Ẩn / hiện dê chạy nhảy", "Đổi", 6, function() tetFx.toggleGoat() end)
+AddToggle(AntiAfkPage, "Dê bay lượn (khi đóng menu)", true, 7, function(v)
+	State.GoatVisible = v
+	syncGoatWithMenu()
+end)
+
+local LOC_GLYPH_POINTS = {
+	{0.08,0.18},{0.08,0.34},{0.08,0.50},{0.08,0.66},{0.08,0.82},{0.14,0.82},{0.20,0.82},{0.26,0.82},{0.30,0.82},
+	{0.44,0.32},{0.50,0.26},{0.58,0.26},{0.64,0.32},{0.41,0.46},{0.41,0.62},{0.41,0.74},{0.67,0.46},{0.67,0.62},{0.67,0.74},
+	{0.46,0.83},{0.54,0.85},{0.62,0.83},{0.50,0.17},{0.54,0.11},{0.58,0.17},{0.92,0.32},{0.86,0.26},{0.79,0.28},{0.75,0.40},
+	{0.75,0.56},{0.75,0.70},{0.80,0.81},{0.87,0.83},{0.93,0.77},{0.84,0.94},
+}
+
+local function destroySwarmGui()
+	if activeSwarmGui and activeSwarmGui.Parent then pcall(function() activeSwarmGui:Destroy() end) end
+	activeSwarmGui = nil
+end
+
+local function setMenuVisible(open)
+	State.HubVisible = open and true or false
+	ScreenGui.Enabled = true
+	ToggleGui.Enabled = true
+	if not State.HubVisible then swarmToken += 1; destroySwarmGui() end
+	MainFrame.Visible = State.HubVisible
+	syncGoatWithMenu()
+end
+
+local function PlayOpenMenuStarSwarmLoc()
+	swarmToken += 1
+	local myToken = swarmToken
+	destroySwarmGui()
+	MainFrame.Visible = false
+	goatFx.setVisible(false)
+
+	local ok = pcall(function()
+		local vp = getViewport()
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+		local swarmGui = Instance.new("ScreenGui")
+		swarmGui.Name = "LocHub_StarSwarm_UI"
+		swarmGui.IgnoreGuiInset = true
+		swarmGui.ResetOnSpawn = false
+		swarmGui.DisplayOrder = 1995
+		attachGui(swarmGui)
+		activeSwarmGui = swarmGui
+
+		local overlay = Instance.new("Frame")
+		overlay.Size = UDim2.fromScale(1, 1)
+		overlay.BackgroundColor3 = TET_THEME.BgDeep
+		overlay.BackgroundTransparency = 0.35
+		overlay.BorderSizePixel = 0
+		overlay.Parent = swarmGui
+
+		local locCore = Instance.new("TextLabel")
+		locCore.AnchorPoint = Vector2.new(0.5, 0.5)
+		locCore.Position = UDim2.fromOffset(cx, cy)
+		locCore.Size = UDim2.fromOffset(360, 140)
+		locCore.BackgroundTransparency = 1
+		locCore.Font = Enum.Font.GothamBlack
+		locCore.Text = "LỘC"
+		locCore.TextColor3 = TET_THEME.Crimson
+		locCore.TextTransparency = 1
+		locCore.TextScaled = true
+		locCore.ZIndex = 12
+		locCore.Parent = overlay
+
+		local locStroke = Instance.new("UIStroke")
+		locStroke.Color = TET_THEME.Gold
+		locStroke.Thickness = 3
+		locStroke.Transparency = 1
+		locStroke.Parent = locCore
+
+		local rng = Random.new()
+		local stars = {}
+		local glyphW, glyphH = 330, 130
+		local glyphLeft, glyphTop = cx - glyphW * 0.5, cy - glyphH * 0.5
+		local shardCount = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 220 or 380
+
+		for i = 1, shardCount do
+			local anchor = LOC_GLYPH_POINTS[((i - 1) % #LOC_GLYPH_POINTS) + 1]
+			local tx = glyphLeft + anchor[1] * glyphW + rng:NextNumber(-0.022, 0.022) * glyphW
+			local ty = glyphTop + anchor[2] * glyphH + rng:NextNumber(-0.04, 0.04) * glyphH
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(220, math.max(vp.X, vp.Y) * 0.72)
+			local sx, sy = cx + math.cos(angle) * dist, cy + math.sin(angle) * dist
+			local starLbl = Instance.new("TextLabel")
+			starLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+			starLbl.Position = UDim2.fromOffset(sx, sy)
+			local sz = rng:NextInteger(11, 22)
+			starLbl.Size = UDim2.fromOffset(sz, sz)
+			starLbl.BackgroundTransparency = 1
+			starLbl.Font = Enum.Font.GothamBlack
+			starLbl.Text = (i % 7 == 0) and "✦" or "★"
+			starLbl.TextColor3 = (i % 5 == 0) and TET_THEME.Gold or Color3.fromRGB(rng:NextInteger(210, 255), rng:NextInteger(22, 55), rng:NextInteger(20, 45))
+			starLbl.TextScaled = true
+			starLbl.Rotation = rng:NextNumber(-180, 180)
+			starLbl.ZIndex = 10 + (i % 4)
+			starLbl.Parent = overlay
+			table.insert(stars, { label = starLbl, sx = sx, sy = sy, tx = tx, ty = ty, delay = rng:NextNumber(0, 0.22), dur = rng:NextNumber(0.55, 0.9), spin = rng:NextNumber(-420, 420) })
+		end
+
+		local elapsed = 0
+		while elapsed < 1.15 and swarmGui.Parent and swarmToken == myToken do
+			local dt = RunService.RenderStepped:Wait()
+			elapsed += dt
+			for _, s in ipairs(stars) do
+				local localT = math.clamp((elapsed - s.delay) / s.dur, 0, 1)
+				local eased = 1 - ((1 - localT) ^ 3)
+				s.label.Position = UDim2.fromOffset(s.sx + (s.tx - s.sx) * eased, s.sy + (s.ty - s.sy) * eased)
+				s.label.Rotation = s.spin * (1 - eased)
+			end
+			if elapsed > 0.62 then
+				local coreAlpha = math.clamp((elapsed - 0.62) / 0.42, 0, 1)
+				locCore.TextTransparency = 1 - (coreAlpha * 0.92)
+				locStroke.Transparency = 1 - coreAlpha
+			end
+		end
+		if swarmGui.Parent then swarmGui:Destroy() end
+		if activeSwarmGui == swarmGui then activeSwarmGui = nil end
+	end)
+
+	if swarmToken == myToken then
+		ScreenGui.Enabled = true
+		ToggleGui.Enabled = true
+		State.HubVisible = true
+		MainFrame.Visible = true
+		syncGoatWithMenu()
+		if ok then
+			local origThickness = MainStroke.Thickness
+			MainStroke.Thickness = 3.4
+			TweenService:Create(MainStroke, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Thickness = origThickness }):Play()
+		end
+	end
+end
+
+local CHAIN_WORDS = { "CẢM", "ƠN", "ĐÃ", "SỬ", "DỤNG", "LỘC TẾT" }
+
+local function PlayChainWordSwarm()
+	pcall(function()
+		local ChainGui = Instance.new("ScreenGui")
+		ChainGui.Name = "LocHub_ChainSwarm_UI"
+		ChainGui.IgnoreGuiInset = true
+		ChainGui.ResetOnSpawn = false
+		ChainGui.DisplayOrder = 2065
+		attachGui(ChainGui)
+
+		local vp = getViewport()
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+		local BG = Instance.new("Frame")
+		BG.Size = UDim2.fromScale(1, 1)
+		BG.BackgroundColor3 = TET_THEME.BgDeep
+		BG.BackgroundTransparency = 0.08
+		BG.BorderSizePixel = 0
+		BG.Parent = ChainGui
+		registerRedGoldGradient(BG, 135, Color3.fromRGB(115, 14, 22), Color3.fromRGB(30, 5, 8))
+
+		local coreLabel = Instance.new("TextLabel")
+		coreLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+		coreLabel.Position = UDim2.fromOffset(cx, cy)
+		coreLabel.Size = UDim2.fromOffset(math.min(vp.X * 0.88, 760), 140)
+		coreLabel.BackgroundTransparency = 1
+		coreLabel.Font = Enum.Font.GothamBlack
+		coreLabel.Text = ""
+		coreLabel.TextColor3 = TET_THEME.Gold
+		coreLabel.TextTransparency = 1
+		coreLabel.TextScaled = true
+		coreLabel.ZIndex = 16
+		coreLabel.Parent = BG
+
+		local coreStroke = Instance.new("UIStroke")
+		coreStroke.Color = TET_THEME.Crimson
+		coreStroke.Thickness = 3.5
+		coreStroke.Transparency = 1
+		coreStroke.Parent = coreLabel
+
+		local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local shardCount = isMobile and 650 or 1200
+		local rng = Random.new(os.clock() * 100000)
+		local shards = {}
+		for i = 1, shardCount do
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(180, math.max(vp.X, vp.Y) * 0.82)
+			local sx, sy = cx + math.cos(angle) * dist, cy + math.sin(angle) * dist
+			local lbl = Instance.new("TextLabel")
+			lbl.AnchorPoint = Vector2.new(0.5, 0.5)
+			lbl.Position = UDim2.fromOffset(sx, sy)
+			local sz = rng:NextInteger(8, 17)
+			lbl.Size = UDim2.fromOffset(sz, sz)
+			lbl.BackgroundTransparency = 1
+			lbl.Font = Enum.Font.GothamBlack
+			lbl.Text = (i % 5 == 0) and "✿" or ((i % 3 == 0) and "✦" or "★")
+			lbl.TextColor3 = (i % 3 == 0) and TET_THEME.GoldBright or ((i % 2 == 0) and TET_THEME.Sakura or TET_THEME.Crimson)
+			lbl.TextScaled = true
+			lbl.Rotation = rng:NextNumber(-180, 180)
+			lbl.ZIndex = 12 + (i % 3)
+			lbl.Parent = BG
+			table.insert(shards, { label = lbl, x = sx, y = sy, startX = sx, startY = sy, targetX = sx, targetY = sy, rot = lbl.Rotation, startRot = lbl.Rotation, targetRot = 0, delay = rng:NextNumber(0, 0.14), dur = rng:NextNumber(0.32, 0.56) })
+		end
+
+		for idx, word in ipairs(CHAIN_WORDS) do
+			if not ChainGui.Parent then break end
+			coreLabel.Text = word
+			coreLabel.TextTransparency = 1
+			coreStroke.Transparency = 1
+			local charCount = math.max(1, utf8.len(word) or #word)
+			local bandW = math.min(vp.X * 0.82, math.max(260, charCount * 118))
+			local bandH = 112
+			local left, top = cx - bandW * 0.5, cy - bandH * 0.5
+			for i, s in ipairs(shards) do
+				s.startX, s.startY, s.startRot = s.x, s.y, s.rot
+				local u = (i - 1) / math.max(1, shardCount - 1)
+				local tx = left + u * bandW + rng:NextNumber(-14, 14)
+				local ty = cy + (math.sin(u * math.pi * (charCount * 2.5)) * 0.34 + (((i % 7) - 3) / 3.5 * 0.36)) * (bandH * 0.45) + rng:NextNumber(-10, 10)
+				if word == "LỘC TẾT" and i % 19 == 0 then ty = top - 16 + rng:NextNumber(-6, 6) end
+				s.targetX = math.clamp(tx, 24, vp.X - 24)
+				s.targetY = math.clamp(ty, 24, vp.Y - 24)
+				s.targetRot = rng:NextNumber(-28, 28)
+				s.delay = rng:NextNumber(0, 0.12)
+				s.dur = rng:NextNumber(0.30, 0.50)
+			end
+			local elapsed = 0
+			while elapsed < 0.62 and ChainGui.Parent do
+				local dt = RunService.RenderStepped:Wait()
+				elapsed += dt
+				for _, s in ipairs(shards) do
+					local t = math.clamp((elapsed - s.delay) / s.dur, 0, 1)
+					local e = 1 - ((1 - t) ^ 3)
+					s.x = s.startX + (s.targetX - s.startX) * e
+					s.y = s.startY + (s.targetY - s.startY) * e
+					s.rot = s.startRot + (s.targetRot - s.startRot) * e
+					s.label.Position = UDim2.fromOffset(s.x, s.y)
+					s.label.Rotation = s.rot
+				end
+				if elapsed > 0.26 then
+					local alpha = math.clamp((elapsed - 0.26) / 0.32, 0, 1)
+					coreLabel.TextTransparency = 1 - (alpha * 0.94)
+					coreStroke.Transparency = 1 - alpha
+				end
+			end
+			task.wait((idx == #CHAIN_WORDS) and 0.45 or 0.25)
+		end
+		if ChainGui.Parent then ChainGui:Destroy() end
+	end)
+end
+
+local BAC_HO_GLYPH_POINTS = {
+	{0.03,0.22},{0.03,0.38},{0.03,0.54},{0.03,0.70},{0.03,0.84},{0.07,0.22},{0.10,0.28},{0.07,0.50},{0.10,0.62},{0.08,0.84},
+	{0.15,0.84},{0.17,0.54},{0.19,0.24},{0.21,0.54},{0.23,0.84},{0.17,0.62},{0.21,0.62},{0.17,0.14},{0.21,0.14},{0.31,0.28},
+	{0.28,0.44},{0.28,0.66},{0.31,0.82},{0.34,0.78},{0.40,0.22},{0.40,0.54},{0.40,0.84},{0.43,0.54},{0.46,0.22},{0.46,0.54},
+	{0.46,0.84},{0.54,0.28},{0.51,0.46},{0.51,0.68},{0.54,0.84},{0.58,0.84},{0.60,0.68},{0.60,0.46},{0.58,0.28},{0.54,0.14},
+	{0.56,0.09},{0.58,0.14},{0.05,0.96},
+}
+
+local function PlayIntroLoader(onFinished)
+	local ok = pcall(function()
+		local LoadGui = Instance.new("ScreenGui")
+		LoadGui.Name = "LocHub_Loading_UI"
+		LoadGui.IgnoreGuiInset = true
+		LoadGui.ResetOnSpawn = false
+		LoadGui.DisplayOrder = 2050
+		attachGui(LoadGui)
+
+		local vp = getViewport()
+		local cx, cy = vp.X * 0.5, vp.Y * 0.5
+		local Bg = Instance.new("Frame")
+		Bg.Size = UDim2.fromScale(1, 1)
+		Bg.BackgroundColor3 = TET_THEME.BgDeep
+		Bg.BackgroundTransparency = 0.14
+		Bg.BorderSizePixel = 0
+		Bg.Parent = LoadGui
+		applyTetBackground(Bg, 0, 1, 0.35, 0.58)
+		registerRedGoldGradient(Bg, 135, Color3.fromRGB(120, 14, 22), Color3.fromRGB(34, 5, 9))
+
+		local tributeLayer = Instance.new("Frame")
+		tributeLayer.Size = UDim2.fromScale(1, 1)
+		tributeLayer.BackgroundTransparency = 1
+		tributeLayer.ZIndex = 40
+		tributeLayer.Parent = LoadGui
+
+		local tributeText = Instance.new("TextLabel")
+		tributeText.AnchorPoint = Vector2.new(0.5, 0.5)
+		tributeText.Position = UDim2.fromOffset(cx, cy)
+		tributeText.Size = UDim2.fromOffset(math.min(vp.X * 0.9, 820), 110)
+		tributeText.BackgroundTransparency = 1
+		tributeText.Font = Enum.Font.GothamBlack
+		tributeText.Text = "BÁC HỒ MUÔN NĂM"
+		tributeText.TextColor3 = TET_THEME.Gold
+		tributeText.TextTransparency = 1
+		tributeText.TextScaled = true
+		tributeText.ZIndex = 44
+		tributeText.Parent = tributeLayer
+
+		local tributeStroke = Instance.new("UIStroke")
+		tributeStroke.Color = TET_THEME.Crimson
+		tributeStroke.Thickness = 3.2
+		tributeStroke.Transparency = 1
+		tributeStroke.Parent = tributeText
+
+		local rng = Random.new()
+		local tributeShards = {}
+		local bandW, bandH = math.min(vp.X * 0.84, 780), 92
+		local bandLeft, bandTop = cx - bandW * 0.5, cy - bandH * 0.5
+		local tributeCount = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 220 or 380
+
+		for i = 1, tributeCount do
+			local anchor = BAC_HO_GLYPH_POINTS[((i - 1) % #BAC_HO_GLYPH_POINTS) + 1]
+			local tx = bandLeft + ((i - 1) / tributeCount) * bandW + rng:NextNumber(-16, 16)
+			local ty = bandTop + (anchor[2] * bandH) + rng:NextNumber(-12, 12)
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(240, math.max(vp.X, vp.Y) * 0.8)
+			local sx, sy = cx + math.cos(angle) * dist, cy + math.sin(angle) * dist
+			local shard = Instance.new("TextLabel")
+			shard.AnchorPoint = Vector2.new(0.5, 0.5)
+			shard.Position = UDim2.fromOffset(sx, sy)
+			local sz = rng:NextInteger(11, 21)
+			shard.Size = UDim2.fromOffset(sz, sz)
+			shard.BackgroundTransparency = 1
+			shard.Font = Enum.Font.GothamBlack
+			shard.Text = (i % 3 == 0) and "✿" or ((i % 2 == 0) and "✦" or "★")
+			shard.TextColor3 = (i % 4 == 0) and TET_THEME.Gold or ((i % 3 == 0) and TET_THEME.Sakura or TET_THEME.Crimson)
+			shard.TextScaled = true
+			shard.Rotation = rng:NextNumber(-180, 180)
+			shard.ZIndex = 42
+			shard.Parent = tributeLayer
+			table.insert(tributeShards, { label = shard, sx = sx, sy = sy, tx = tx, ty = ty, delay = rng:NextNumber(0, 0.22), dur = rng:NextNumber(0.55, 0.9), spin = rng:NextNumber(-360, 360) })
+		end
+
+		local tElapsed = 0
+		while tElapsed < 1.15 and LoadGui.Parent do
+			local dt = RunService.RenderStepped:Wait()
+			tElapsed += dt
+			for _, s in ipairs(tributeShards) do
+				local t = math.clamp((tElapsed - s.delay) / s.dur, 0, 1)
+				local e = 1 - ((1 - t) ^ 3)
+				s.label.Position = UDim2.fromOffset(s.sx + (s.tx - s.sx) * e, s.sy + (s.ty - s.sy) * e)
+				s.label.Rotation = s.spin * (1 - e)
+			end
+			if tElapsed > 0.6 then
+				local alpha = math.clamp((tElapsed - 0.6) / 0.4, 0, 1)
+				tributeText.TextTransparency = 1 - alpha
+				tributeStroke.Transparency = 1 - alpha
+			end
+		end
+
+		task.wait(0.45)
+		tributeLayer:Destroy()
+
+		local CenterBox = Instance.new("Frame")
+		CenterBox.Size = UDim2.fromOffset(500, 200)
+		CenterBox.Position = UDim2.new(0.5, -250, 0.5, -110)
+		CenterBox.BackgroundColor3 = TET_THEME.PanelMain
+		CenterBox.BackgroundTransparency = 0.12
+		CenterBox.ZIndex = 10
+		CenterBox.Parent = Bg
+		Instance.new("UICorner", CenterBox).CornerRadius = UDim.new(0, 14)
+		applyTetBackground(CenterBox, 14, 10, 0.48, 0.62)
+		registerRedGoldGradient(CenterBox, 90, Color3.fromRGB(135, 18, 26), Color3.fromRGB(48, 8, 13))
+		local BoxStroke = Instance.new("UIStroke")
+		BoxStroke.Color = TET_THEME.Gold
+		BoxStroke.Thickness = 2
+		BoxStroke.Parent = CenterBox
+		table.insert(GoldStrokes, BoxStroke)
+
+		local TributeRow = Instance.new("Frame")
+		TributeRow.Size = UDim2.fromOffset(240, 66)
+		TributeRow.Position = UDim2.new(0.5, -120, 0, -78)
+		TributeRow.BackgroundTransparency = 1
+		TributeRow.ZIndex = 15
+		TributeRow.Parent = CenterBox
+
+		local vnFlag = createVietnamFlag(TributeRow, 102, 60, 16)
+		local bacHoFrame = createBacHoPortrait(TributeRow, 66, 66, 16)
+		if bacHoFrame then
+			vnFlag.root.Position = UDim2.fromOffset(22, 3)
+			bacHoFrame.Position = UDim2.fromOffset(138, 0)
+		else
+			vnFlag.root.Position = UDim2.fromOffset(69, 3)
+		end
+
+		local TitleLbl = Instance.new("TextLabel")
+		TitleLbl.Size = UDim2.fromOffset(360, 36)
+		TitleLbl.Position = UDim2.fromOffset(126, 22)
+		TitleLbl.BackgroundTransparency = 1
+		TitleLbl.Font = Enum.Font.GothamBlack
+		TitleLbl.Text = "Chào mừng Lộc tết"
+		TitleLbl.TextColor3 = TET_THEME.Gold
+		TitleLbl.TextSize = 27
+		TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		TitleLbl.ZIndex = 12
+		TitleLbl.Parent = CenterBox
+
+		local BarTrack = Instance.new("Frame")
+		BarTrack.Size = UDim2.new(1, -48, 0, 6)
+		BarTrack.Position = UDim2.fromOffset(24, 124)
+		BarTrack.BackgroundColor3 = TET_THEME.PanelDark
+		BarTrack.BorderSizePixel = 0
+		BarTrack.ZIndex = 12
+		BarTrack.Parent = CenterBox
+		Instance.new("UICorner", BarTrack).CornerRadius = UDim.new(1, 0)
+
+		local BarFill = Instance.new("Frame")
+		BarFill.Size = UDim2.new(0, 0, 1, 0)
+		BarFill.BackgroundColor3 = TET_THEME.Gold
+		BarFill.BorderSizePixel = 0
+		BarFill.ZIndex = 13
+		BarFill.Parent = BarTrack
+		Instance.new("UICorner", BarFill).CornerRadius = UDim.new(1, 0)
+
+		local PctLbl = Instance.new("TextLabel")
+		PctLbl.Size = UDim2.new(1, -24, 0, 20)
+		PctLbl.Position = UDim2.new(0, 0, 0, 140)
+		PctLbl.BackgroundTransparency = 1
+		PctLbl.Font = Enum.Font.GothamBlack
+		PctLbl.Text = "0%"
+		PctLbl.TextColor3 = TET_THEME.Gold
+		PctLbl.TextSize = 11
+		PctLbl.TextXAlignment = Enum.TextXAlignment.Right
+		PctLbl.ZIndex = 12
+		PctLbl.Parent = CenterBox
+
+		local maiTree = createBlossomTree(Bg, "left", 250, 260, 4, 1.15)
+		maiTree.Position = UDim2.new(0, -24, 1, -248)
+		local sakuraTree = createBlossomTree(Bg, "right", 250, 260, 4, 1.15)
+		sakuraTree.Position = UDim2.new(1, -226, 1, -248)
+
+		for i = 1, 100 do
+			if not LoadGui.Parent then break end
+			BarFill.Size = UDim2.new(i / 100, 0, 1, 0)
+			PctLbl.Text = tostring(i) .. "%"
+			task.wait(0.012)
+		end
+
+		slideOutAndDestroy(LoadGui, CenterBox, 0.42)
+	end)
+	ScreenGui.Enabled = true
+	ToggleGui.Enabled = true
+	if onFinished then onFinished() end
+	if not ok then MainFrame.Visible = true end
+end
+
+local dragging, moved, dragStart, startPos = false, false, nil, nil
+local function isPointerInput(input, kinds)
+	local ok, t = pcall(function() return input.UserInputType end)
+	if not ok or not t then return false end
+	for _, k in ipairs(kinds) do if t == k then return true end end
+	return false
+end
+
+QuickBtn.InputBegan:Connect(function(input)
+	if isPointerInput(input, { Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch }) then
+		dragging = true; moved = false; dragStart = input.Position; startPos = ToggleDock.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if not dragging or not dragStart or not startPos then return end
+	if isPointerInput(input, { Enum.UserInputType.MouseMovement, Enum.UserInputType.Touch }) then
+		local delta = input.Position - dragStart
+		if delta.Magnitude > 8 then moved = true end
+		if moved then
+			local vp = getViewport()
+			local bx = startPos.X.Scale * vp.X + startPos.X.Offset
+			local by = startPos.Y.Scale * vp.Y + startPos.Y.Offset
+			ToggleDock.Position = UDim2.fromOffset(math.clamp(bx + delta.X, 0, math.max(0, vp.X - 74)), math.clamp(by + delta.Y, 0, math.max(0, vp.Y - 74)))
+		end
+	end
+end)
+
+QuickBtn.InputEnded:Connect(function(input)
+	if isPointerInput(input, { Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch }) then dragging = false; dragStart = nil end
+end)
+
+QuickBtn.Activated:Connect(function()
+	if moved then moved = false; return end
+	bounceButton(QuickBtn, 0.86, QuickStroke)
+	if not State.HubVisible then
+		pcall(function() TweenService:Create(QuickBtn, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Rotation = QuickBtn.Rotation + 360 }):Play() end)
+		task.spawn(PlayOpenMenuStarSwarmLoc)
+	else
+		setMenuVisible(false)
+	end
+end)
+
+local function hideMenu() setMenuVisible(false) end
+MinimizeBtn.Activated:Connect(function()
+	bounceButton(MinimizeBtn, 0.85)
+	hideMenu()
+end)
+CloseBtn.Activated:Connect(function()
+	bounceButton(CloseBtn, 0.85)
+	hideMenu()
+end)
+
+LocalPlayer.Idled:Connect(function()
+	if State.AntiAFK then VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end
+end)
+
+RunService.Heartbeat:Connect(function()
+	local now = os.clock()
+	QuickBtn.Text = "L"; QuickBtn.TextTransparency = 0
+	HaloRing.Rotation = (now * 75) % 360
+	HaloStroke.Transparency = 0.2 + math.abs(math.sin(now * 2.5)) * 0.45
+	for i = #TreeSwayers, 1, -1 do
+		local item = TreeSwayers[i]
+		if item.frame and item.frame.Parent then item.frame.Rotation = math.sin(now * item.speed) * item.amp else table.remove(TreeSwayers, i) end
+	end
+	for i = #Blossoms, 1, -1 do
+		local item = Blossoms[i]
+		if item.frame and item.frame.Parent then item.frame.Rotation = math.sin(now * 2.4 + item.phase) * 18 else table.remove(Blossoms, i) end
+	end
+	for _, acc in ipairs(menuGoatArt.accents) do acc.BackgroundColor3 = TET_THEME.Gold end
+end)
+
+task.spawn(function()
+	PlayChainWordSwarm()
+	PlayIntroLoader(function()
+		PlayOpenMenuStarSwarmLoc()
+		Notify("Lộc tết", "Đã load xong!", 3)
+	end)
+end)
